@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TraceLens prototype — private agent run inspector</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#e6edf3; --dim:#8b949e;
+          --accent:#4c8dff; --err:#f85149; --ok:#3fb950; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:14px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px;
+           border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .badge { font-size:11px; color:var(--warn); border:1px solid var(--warn);
+           border-radius:10px; padding:1px 8px; }
+  .local { font-size:11px; color:var(--ok); }
+  main { display:grid; grid-template-columns: 1.4fr 1fr; gap:0; min-height:calc(100vh - 50px); }
+  #left { border-right:1px solid var(--border); overflow:auto; padding:16px 20px; }
+  #right { overflow:auto; padding:16px 20px; }
+  .summary { display:flex; gap:18px; flex-wrap:wrap; margin-bottom:14px; }
+  .stat { background:var(--panel); border:1px solid var(--border); border-radius:8px;
+          padding:8px 14px; min-width:110px; }
+  .stat b { display:block; font-size:17px; font-weight:600; }
+  .stat span { color:var(--dim); font-size:11px; display:block; }
+  .stat.err b { color:var(--err); }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim);
+       margin:18px 0 8px; }
+  .bar-row { display:flex; align-items:center; gap:8px; height:30px; cursor:pointer; }
+  .bar-row:hover .bar-label { color:var(--accent); }
+  .bar-row.selected .bar-label { color:var(--accent); font-weight:600; }
+  .bar-label { width:210px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+               font-size:12px; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .bar-track { flex:1; position:relative; height:14px; background:#0d1117; border-radius:3px; }
+  .bar { position:absolute; top:0; height:14px; border-radius:3px; background:var(--accent);
+         opacity:.85; min-width:3px; }
+  .bar.error { background:var(--err); }
+  .bar.retrieval { background:#a371f7; } .bar.tool { background:var(--warn); }
+  .bar.evaluation { background:var(--ok); } .bar.agent { background:#6e7681; }
+  .bar-time { width:70px; text-align:right; font-size:11px; color:var(--dim); }
+  .kind-tag { font-size:10px; padding:0 5px; border-radius:4px; border:1px solid var(--border);
+              color:var(--dim); margin-left:4px; }
+  pre { background:#0d1117; border:1px solid var(--border); border-radius:6px; padding:10px;
+        font-size:12px; overflow:auto; white-space:pre-wrap; word-break:break-word; }
+  .errbox { border:1px solid var(--err); background:#3d1114; border-radius:6px;
+            padding:8px 10px; font-size:12px; margin:8px 0; }
+  .finding { display:flex; justify-content:space-between; align-items:center;
+             padding:6px 10px; border:1px solid var(--border); border-radius:6px;
+             margin-bottom:6px; background:var(--panel); font-size:13px; }
+  .finding .count { color:var(--warn); font-weight:600; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px;
+           padding:8px 14px; font-size:13px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--border); color:var(--fg); }
+  button:disabled { opacity:.4; cursor:default; }
+  .redacted { color:var(--ok); }
+  .toggle { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim); }
+  .note { font-size:11px; color:var(--dim); margin-top:10px; }
+  .dim { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>TraceLens <span class="dim" style="font-weight:400">agent run inspector</span></h1>
+  <span class="badge">PROTOTYPE — synthetic data</span>
+  <span class="local">● local only, nothing leaves this page</span>
+  <span style="flex:1"></span>
+  <label class="toggle">Open a run (.json, TraceLens schema):
+    <input type="file" id="file-input" accept=".json,application/json" style="font-size:11px">
+  </label>
+  <button id="btn-demo" class="ghost" style="padding:4px 10px">Load demo</button>
+  <span id="import-status" style="font-size:11px;color:var(--dim)"></span>
+</header>
+<main>
+  <div id="left">
+    <div class="summary" id="summary"></div>
+    <h2 id="wf-title">Waterfall</h2>
+    <div class="wf" id="waterfall"></div>
+    <h2>Span detail</h2>
+    <div id="detail"><p class="dim">Select a span.</p></div>
+  </div>
+  <div id="right">
+    <h2>Privacy control — what would leave your machine if you shared this run</h2>
+    <div id="findings"></div>
+    <div style="display:flex; gap:8px; margin:10px 0;">
+      <button id="btn-scan">Scan run</button>
+      <button id="btn-redact" class="ghost" disabled>Redact &amp; preview export</button>
+    </div>
+    <div id="exportbox"></div>
+    <p class="note">Prototype scope: open a recorded agent run, inspect steps/cost/errors,
+    verify what sensitive data it contains, and produce a redacted copy for sharing.
+    No server, no account, no capture of live traffic.</p>
+  </div>
+</main>
+<script>
+/* TraceLens prototype - local redaction engine.
+   Pure functions, no network. Shared by the page and the node test. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.TraceLensRedact = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // Order matters: more specific patterns first.
+  const PATTERNS = [
+    { id: "api_key", label: "API keys & tokens",
+      re: /\b(sk-[A-Za-z0-9_\-]{8,}|sk_live_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,}|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{8,})\b/g },
+    { id: "email", label: "Email addresses",
+      re: /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g },
+    { id: "card", label: "Payment card numbers",
+      re: /\b(?:\d[ \-]?){13,19}\b/g },
+    { id: "nhs", label: "UK NHS numbers",
+      re: /\b\d{3}[ \-]?\d{3}[ \-]?\d{4}\b/g },
+    { id: "phone", label: "Phone numbers",
+      re: /(?<!\w)(\+?\d[\d\s().\-]{7,}\d)(?!\w)/g },
+    { id: "ip", label: "IP addresses",
+      re: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g },
+  ];
+
+  function luhn(digits) {
+    let sum = 0, dbl = false;
+    for (let i = digits.length - 1; i >= 0; i--) {
+      let d = digits.charCodeAt(i) - 48;
+      if (dbl) { d *= 2; if (d > 9) d -= 9; }
+      sum += d; dbl = !dbl;
+    }
+    return sum % 10 === 0;
+  }
+
+  function keep(p, m) {
+    const digits = m.replace(/\D/g, "");
+    if (p.id === "card") return digits.length >= 13 && digits.length <= 19 && luhn(digits);
+    if (p.id === "phone") {
+      if (digits.length < 8 || digits.length > 15) return false;
+      if (/\d{1,3}(\.\d{1,3}){3}/.test(m)) return false;           // that's an IP
+      if (/^\d{3}[ \-]?\d{3}[ \-]?\d{4}$/.test(m.trim())) return false; // that's an NHS number
+      return true;
+    }
+    if (p.id === "nhs") return digits.length === 10;
+    return true;
+  }
+
+  // Scan one string; returns [{type, match, index}]
+  function scanString(s, enabled) {
+    const findings = [];
+    for (const p of PATTERNS) {
+      if (enabled && !enabled.has(p.id)) continue;
+      p.re.lastIndex = 0;
+      let m;
+      while ((m = p.re.exec(s)) !== null) {
+        if (!keep(p, m[0])) continue;
+        findings.push({ type: p.id, match: m[0], index: m.index });
+      }
+    }
+    return findings;
+  }
+
+  function redactString(s, enabled) {
+    let out = s;
+    for (const p of PATTERNS) {
+      if (enabled && !enabled.has(p.id)) continue;
+      out = out.replace(p.re, (m) => (keep(p, m) ? "[REDACTED:" + p.id + "]" : m));
+    }
+    return out;
+  }
+
+  function walk(node, fn) {
+    if (typeof node === "string") return fn(node);
+    if (Array.isArray(node)) return node.map((v) => walk(v, fn));
+    if (node && typeof node === "object") {
+      const o = {};
+      for (const k of Object.keys(node)) o[k] = walk(node[k], fn);
+      return o;
+    }
+    return node;
+  }
+
+  function scanTrace(trace, enabled) {
+    const stats = {};
+    walk(trace, (s) => {
+      for (const f of scanString(s, enabled)) stats[f.type] = (stats[f.type] || 0) + 1;
+      return s;
+    });
+    return stats;
+  }
+
+  function redactTrace(trace, enabled) {
+    const stats = {};
+    const value = walk(trace, (s) => {
+      const before = scanString(s, enabled);
+      for (const f of before) stats[f.type] = (stats[f.type] || 0) + 1;
+      return before.length ? redactString(s, enabled) : s;
+    });
+    return { value, stats };
+  }
+
+  // Validate a user-supplied trace. Throws with a readable reason; strictly
+  // normalizes and bounds every imported value so the viewer can trust the shape:
+  // fixed kind allowlist, finite clamped numbers, bounded string and span counts.
+  const KINDS = new Set(["agent", "llm", "retrieval", "tool", "evaluation"]);
+  const MAX_SPANS = 5000, MAX_MS = 86400000, MAX_TOKENS = 1e9;
+  const STR = { id: 200, name: 200, model: 100, error: 2000, key: 100, value: 20000 };
+
+  const bounded = (v, max) => {
+    const s = typeof v === "string" ? v : String(v == null ? "" : v);
+    return s.length > max ? s.slice(0, max) : s;
+  };
+  const num = (v, max) => {
+    const n = typeof v === "number" && isFinite(v) ? v : NaN;
+    if (isNaN(n)) return NaN;
+    return Math.min(max, Math.max(0, n));
+  };
+
+  function validateTrace(obj) {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj))
+      throw new Error("file is not a JSON object");
+    if (!Array.isArray(obj.spans) || obj.spans.length === 0)
+      throw new Error("no spans array found - expected the TraceLens demo schema");
+    if (obj.spans.length > MAX_SPANS)
+      throw new Error("too many spans (" + obj.spans.length + ", max " + MAX_SPANS + ")");
+    obj.spans.forEach((s, i) => {
+      if (!s || typeof s !== "object" || Array.isArray(s))
+        throw new Error("span " + i + " is not an object");
+      if (typeof s.name !== "string" || !s.name)
+        throw new Error("span " + i + " has no name");
+      const start = num(s.start_ms, MAX_MS), dur = num(s.duration_ms, MAX_MS);
+      if (isNaN(start) || isNaN(dur))
+        throw new Error("span " + i + " (" + bounded(s.name, 50) +
+          ") needs numeric start_ms and duration_ms");
+      s.name = bounded(s.name, STR.name);
+      s.start_ms = start; s.duration_ms = dur;
+      s.span_id = bounded(s.span_id === undefined ? "span" + i : s.span_id, STR.id);
+      s.parent = s.parent == null ? null : bounded(s.parent, STR.id);
+      s.status = s.status === "error" ? "error" : "ok";
+      s.error = s.error === undefined ? undefined : bounded(s.error, STR.error);
+      s.kind = KINDS.has(s.kind) ? s.kind : "span";
+      s.model = typeof s.model === "string" ? bounded(s.model, STR.model) : undefined;
+      s.tokens_in = Math.round(num(s.tokens_in, MAX_TOKENS)) || 0;
+      s.tokens_out = Math.round(num(s.tokens_out, MAX_TOKENS)) || 0;
+      const attrs = {};
+      if (s.attributes && typeof s.attributes === "object" && !Array.isArray(s.attributes)) {
+        for (const k of Object.keys(s.attributes).slice(0, 50)) {
+          const v = s.attributes[k];
+          if (typeof v === "function") continue;
+          attrs[bounded(k, STR.key)] = bounded(
+            typeof v === "object" ? JSON.stringify(v) : v, STR.value);
+        }
+      }
+      s.attributes = attrs;
+    });
+    obj.trace_id = bounded(obj.trace_id === undefined ? "imported" : obj.trace_id, STR.id);
+    obj.service = bounded(obj.service === undefined ? "imported trace" : obj.service, STR.name);
+    return obj;
+  }
+
+  return { PATTERNS, scanString, redactString, scanTrace, redactTrace, luhn, validateTrace };
+});
+
+</script>
+<script>
+/* Synthetic sample agent run. All people, keys and identifiers are invented. */
+const SAMPLE_TRACE = {
+  trace_id: "tr_synth_8f3c21",
+  service: "support-refund-agent",
+  started_at: "2026-12-10T14:03:11.240Z",
+  environment: "production (synthetic)",
+  spans: [
+    { span_id: "s1", parent: null, name: "agent.run", kind: "agent",
+      start_ms: 0, duration_ms: 4820, status: "ok",
+      attributes: {
+        "input": "Customer message: Hi, I'm Sara Benn, my order ORD-88412 arrived damaged. Email me at sara.benn@examplemail.co.uk or call +44 7911 123456.",
+        "gen_ai.system": "router" } },
+    { span_id: "s2", parent: "s1", name: "rag.retrieve policy_refund", kind: "retrieval",
+      start_ms: 120, duration_ms: 640, status: "ok",
+      attributes: {
+        "input": "refund policy for damaged goods",
+        "output": "3 chunks: policy v7 §2.1 damaged-in-transit refunds within 30 days ...",
+        "db.system": "pgvector" } },
+    { span_id: "s3", parent: "s1", name: "llm.classify_intent", kind: "llm",
+      start_ms: 800, duration_ms: 910, status: "ok",
+      model: "gpt-4o-mini",
+      tokens_in: 412, tokens_out: 38,
+      attributes: {
+        "input": "Classify: refund request from sara.benn@examplemail.co.uk ...",
+        "output": "{\"intent\": \"refund_damaged\", \"confidence\": 0.93}" } },
+    { span_id: "s4", parent: "s1", name: "tool.lookup_order", kind: "tool",
+      start_ms: 1760, duration_ms: 530, status: "ok",
+      attributes: {
+        "input": "GET /orders/ORD-88412 (auth: Bearer sk-live-demo9f2KxQ7mZ4pW8nR)",
+        "output": "{ \"order\": \"ORD-88412\", \"paid_with\": \"4242 4242 4242 4242\", \"nhs_exemption_ref\": \"943 476 5919\", \"ip\": \"192.168.4.21\" }" } },
+    { span_id: "s5", parent: "s1", name: "llm.draft_reply", kind: "llm",
+      start_ms: 2350, duration_ms: 1710, status: "ok",
+      model: "claude-sonnet-4.5",
+      tokens_in: 1180, tokens_out: 264,
+      attributes: {
+        "input": "Draft refund confirmation for Sara Benn, order ORD-88412, phone +44 7911 123456 ...",
+        "output": "Hi Sara, we've approved your refund for order ORD-88412 ..." } },
+    { span_id: "s6", parent: "s1", name: "tool.crm_update", kind: "tool",
+      start_ms: 4120, duration_ms: 700, status: "error",
+      error: "ETIMEDOUT: crm.internal:443 connect timeout after 700ms (2 retries)",
+      attributes: {
+        "input": "POST /cases { customer: sara.benn@examplemail.co.uk, note: refund approved }",
+        "output": "" } },
+    { span_id: "s7", parent: "s1", name: "llm.final_answer", kind: "llm",
+      start_ms: 4060, duration_ms: 760, status: "ok",
+      model: "gpt-4o-mini",
+      tokens_in: 690, tokens_out: 121,
+      attributes: {
+        "input": "Compose final customer reply ...",
+        "output": "Final answer queued for send. Refund reference RF-2291." } },
+    { span_id: "s8", parent: "s1", name: "eval.groundedness", kind: "evaluation",
+      start_ms: 4860, duration_ms: 380, status: "ok",
+      model: "gpt-4o-mini",
+      tokens_in: 350, tokens_out: 12,
+      attributes: { "output": "score=0.88 grounded" } }
+  ]
+};
+const MODEL_RATES = { // USD per 1M tokens [input, output] - prototype table
+  "gpt-4o-mini": [0.15, 0.60],
+  "claude-sonnet-4.5": [3.00, 15.00],
+};
+/* Second synthetic trace used to exercise the import code path. */
+const IMPORT_TEST_TRACE = {
+  trace_id: "tr_import_test",
+  service: "imported-weather-agent",
+  spans: [
+    { name: "agent.run", kind: "agent", start_ms: 0, duration_ms: 1500, status: "ok",
+      attributes: { input: "Weather for tom.hall@example.org, callback 020 7946 0018" } },
+    { name: "llm.answer", kind: "llm", start_ms: 100, duration_ms: 900, status: "ok",
+      model: "gpt-4o-mini", tokens_in: 200, tokens_out: 80,
+      attributes: { output: "Rain likely." } },
+    { name: "tool.log", kind: "tool", start_ms: 1050, duration_ms: 120, status: "error",
+      error: "synthetic write failure", attributes: {} }
+  ]
+};
+if (typeof module === "object" && module.exports) module.exports = { SAMPLE_TRACE, MODEL_RATES, IMPORT_TEST_TRACE };
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const R = window.TraceLensRedact;
+  let trace = SAMPLE_TRACE;
+  let redactedView = null;
+  let selected = null;
+
+  // Fixed allowlists: imported data never becomes a class name or markup.
+  const KIND_CLASSES = { agent:1, llm:1, retrieval:1, tool:1, evaluation:1, span:1 };
+
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const fmtMs = (ms) => ms >= 1000 ? (ms/1000).toFixed(2)+"s" : Math.round(ms)+"ms";
+  function cost(span) {
+    const r = MODEL_RATES[span.model]; if (!r) return 0;
+    return (span.tokens_in*r[0] + span.tokens_out*r[1]) / 1e6;
+  }
+
+  function totals() {
+    let tin=0, tout=0, c=0, errs=0, dur=0;
+    for (const s of trace.spans) {
+      tin += s.tokens_in||0; tout += s.tokens_out||0; c += cost(s);
+      if (s.status === "error") errs++;
+      dur = Math.max(dur, s.start_ms + s.duration_ms);
+    }
+    return { tin, tout, c, errs, dur };
+  }
+
+  function renderSummary() {
+    const t = totals();
+    const box = document.getElementById("summary");
+    box.textContent = "";
+    const stat = (big, small, isErr) => {
+      const d = el("div", "stat" + (isErr ? " err" : ""));
+      d.append(el("b", null, big), el("span", null, small));
+      return d;
+    };
+    box.append(
+      stat(trace.service, "trace " + trace.trace_id),
+      stat(fmtMs(t.dur), "wall time"),
+      stat((t.tin+t.tout).toLocaleString(), "tokens (in " + t.tin + " / out " + t.tout + ")"),
+      stat("$" + t.c.toFixed(4), "model cost this run"),
+      stat(String(t.errs), "failed spans", t.errs > 0));
+  }
+
+  function renderWaterfall() {
+    const t = totals();
+    const scale = t.dur > 0 ? t.dur : 1;
+    const box = document.getElementById("waterfall");
+    box.textContent = "";
+    for (const s of trace.spans) {
+      const row = el("div", "bar-row");
+      row.dataset.span = s.span_id;
+      const label = el("div", "bar-label", s.name);
+      label.append(el("span", "kind-tag", s.kind));
+      const track = el("div", "bar-track");
+      const barCls = s.status === "error" ? "error" : (KIND_CLASSES[s.kind] ? s.kind : "span");
+      const bar = el("div", "bar " + barCls);
+      const left = Math.min(100, Math.max(0, (s.start_ms / scale) * 100));
+      const width = Math.min(100 - left, Math.max(0, (s.duration_ms / scale) * 100));
+      bar.style.left = left + "%";
+      bar.style.width = width + "%";
+      track.append(bar);
+      row.append(label, track, el("div", "bar-time", fmtMs(s.duration_ms)));
+      row.onclick = () => select(s.span_id);
+      box.append(row);
+    }
+  }
+
+  function viewSpan(id) {
+    const src = redactedView ? redactedView.spans : trace.spans;
+    return src.find(x => x.span_id === id);
+  }
+
+  function select(id) {
+    selected = id;
+    document.querySelectorAll(".bar-row").forEach(r =>
+      r.classList.toggle("selected", r.dataset.span === id));
+    const s = viewSpan(id);
+    if (!s) return;
+    const d = document.getElementById("detail");
+    d.textContent = "";
+    if (redactedView) d.append(el("div", "redacted", "viewing redacted copy"));
+    const head = el("div", null, s.name);
+    head.style.cssText = "font-family:ui-monospace,monospace;font-size:13px;margin-bottom:6px";
+    head.append(el("span", "kind-tag", s.kind));
+    d.append(head);
+    if (s.status === "error") d.append(el("div", "errbox", "ERROR — " + (s.error || "unknown")));
+    if (s.model) {
+      const m = el("div", "dim",
+        "model " + s.model + " · " + s.tokens_in + " in / " + s.tokens_out +
+        " out · $" + cost(s).toFixed(5));
+      m.style.fontSize = "12px";
+      d.append(m);
+    }
+    for (const k of Object.keys(s.attributes || {})) {
+      d.append(el("h2", null, k));
+      d.append(el("pre", null, s.attributes[k]));
+    }
+  }
+
+  function renderFindings(stats) {
+    const box = document.getElementById("findings");
+    box.textContent = "";
+    if (!stats) { box.append(el("p", "dim", "Not scanned yet.")); return; }
+    let total = 0;
+    for (const p of R.PATTERNS) total += stats[p.id] || 0;
+    const head = el("div", "finding");
+    head.style.borderColor = "var(--warn)";
+    head.append(el("b", null, "Total sensitive values in this run"),
+                el("span", "count", String(total)));
+    box.append(head);
+    for (const p of R.PATTERNS) {
+      const n = stats[p.id] || 0;
+      const row = el("div", "finding");
+      row.append(el("span", null, p.label),
+                 el("span", "count", n ? n + " found" : "none"));
+      box.append(row);
+    }
+  }
+
+  function scan() {
+    const stats = R.scanTrace(trace);
+    renderFindings(stats);
+    document.getElementById("btn-redact").disabled = false;
+    return stats;
+  }
+
+  function redactAndPreview() {
+    const { value } = R.redactTrace(trace);
+    redactedView = value;
+    if (selected) select(selected);
+    const json = JSON.stringify(value, null, 2);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const box = document.getElementById("exportbox");
+    box.textContent = "";
+    box.append(el("h2", null, "Export preview (redacted)"));
+    const pre = el("pre", null, json.slice(0, 1800) + (json.length > 1800 ? "\n…" : ""));
+    pre.style.maxHeight = "260px";
+    box.append(pre);
+    const a = el("a");
+    a.href = url; a.download = "run-redacted.json";
+    a.append(el("button", null, "Download redacted JSON"));
+    box.append(a);
+    const note = el("p", "note");
+    note.append(el("b", null, "Review this export before sharing it. "),
+      document.createTextNode("Automatic detection can miss sensitive values (names, addresses, " +
+      "free-text secrets, project-specific identifiers). Read the preview and the downloaded " +
+      "file first; it is your call what leaves this machine."));
+    box.append(note);
+  }
+
+  function renderAll(firstSelect) {
+    document.getElementById("wf-title").textContent =
+      "Waterfall — " + trace.spans.length + " spans";
+    renderSummary(); renderWaterfall(); renderFindings(null);
+    document.getElementById("exportbox").textContent = "";
+    document.getElementById("btn-redact").disabled = true;
+    select(firstSelect || trace.spans[0].span_id);
+  }
+
+  function loadTrace(obj, label) {
+    const status = document.getElementById("import-status");
+    try {
+      trace = R.validateTrace(obj);
+      redactedView = null;
+      status.textContent = "Loaded " + label + " (" + trace.spans.length + " spans)";
+      const errSpan = trace.spans.find(s => s.status === "error");
+      renderAll((errSpan || trace.spans[0]).span_id);
+    } catch (e) {
+      status.textContent = "Import failed: " + e.message;
+    }
+  }
+
+  document.getElementById("file-input").addEventListener("change", (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) {
+      document.getElementById("import-status").textContent =
+        "Import failed: file too large (5 MB max)";
+      return;
+    }
+    const rd = new FileReader();
+    rd.onload = () => {
+      try { loadTrace(JSON.parse(rd.result), f.name); }
+      catch (e) { document.getElementById("import-status").textContent =
+        "Import failed: not valid JSON (" + e.message + ")"; }
+    };
+    rd.readAsText(f);
+  });
+  document.getElementById("btn-demo").onclick = () => loadTrace(SAMPLE_TRACE, "built-in demo");
+  document.getElementById("btn-scan").onclick = scan;
+  document.getElementById("btn-redact").onclick = redactAndPreview;
+
+  renderAll("s6");
+})();
+</script>
+</body>
+</html>
