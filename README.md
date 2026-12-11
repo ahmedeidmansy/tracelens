@@ -1,77 +1,41 @@
 # TraceLens
 
-**Live site: https://ahmedeidmansy.github.io/tracelens/**
+[Open TraceLens](https://ahmedeidmansy.github.io/tracelens/)
 
-TraceLens is a private, fully offline inspector for recorded AI agent runs.
-Open a recorded run (a JSON trace), see what the agent actually did step by
-step, check what it cost, find where it failed, and verify what sensitive data
-the run contains before you share it with anyone.
+TraceLens opens recorded AI agent runs in your browser. Inspect timing, failed spans, token counts and estimated model cost, then scan the trace and preview or download a redacted JSON copy. Files are read locally, not uploaded or stored by the app. There are no external dependencies or analytics.
 
-Everything runs in your browser. There is no server, no account, no analytics
-and no network access: the page ships with a strict Content Security Policy
-(`default-src 'none'; connect-src 'none'`), so a trace you open never leaves
-your machine.
+## Open a trace
 
-## What it does
+1. Choose a JSON file from your device. The waterfall shows when each step ran; select a step to see its details.
+2. Select **Scan run** to count potential matches across text values and field names, including nested fields.
+3. Select **Redact & preview**, then **Download redacted JSON**. Review the entire downloaded file before sharing, especially if the on-screen preview is an excerpt. The original file is unchanged.
 
-- **Waterfall view** of every span in the run (agent, LLM, retrieval, tool,
-  evaluation), with durations and error highlighting.
-- **Run summary**: wall time, token totals per model, estimated model cost,
-  failed-span count.
-- **Span detail**: inputs, outputs, attributes, model and per-span cost.
-- **Privacy scan**: one click scans the whole trace for API keys and tokens,
-  email addresses, payment card numbers (Luhn-checked), UK NHS numbers, phone
-  numbers and IP addresses, grouped by type.
-- **Redacted export**: produces a redacted copy of the trace
-  (`[REDACTED:type]` placeholders) to preview in the page and download as
-  JSON for sharing. Automatic detection can miss things (names, addresses,
-  free-text secrets), so review the export before sharing it.
+To use the app offline, download or clone this repository and open `index.html` in your browser. No build step is needed.
 
-## Use it
+## Try the demo
 
-Open the [live site](https://ahmedeidmansy.github.io/tracelens/) and either:
+Select **Demo** to explore a clearly labelled fictional run. It supports the same span inspection, privacy scan, and redacted download as the real workspace. The two tabs keep their own state.
 
-- click **Load demo** to explore a synthetic support-agent run, or
-- **import your own trace** as JSON (max 5 MB). Nothing is uploaded.
+## Input format
 
-Or run it locally: clone this repo and open `index.html` in a browser. No
-build step.
+TraceLens accepts its own recorded-run JSON format, up to 5 MiB and 5,000 spans. Raw OpenTelemetry exports and live streams are not supported.
 
-### Trace format
+| Location | Field | Type and meaning |
+| --- | --- | --- |
+| Run | `spans` | Required nonempty array of span objects |
+| Run | `trace_id`, `service` | Optional strings |
+| Span | `name` | Required nonblank string |
+| Span | `start_ms`, `duration_ms` | Required finite numbers, in milliseconds relative to run start |
+| Span | `span_id`, `parent` | Optional identifiers; `parent` may also be `null` |
+| Span | `kind` | Optional `agent`, `llm`, `retrieval`, `tool` or `evaluation` |
+| Span | `status`, `error` | Optional strings; `status: error` marks a failed span |
+| Span | `model`, `tokens_in`, `tokens_out` | Optional model string and numeric token counts |
+| Span | `attributes` | Optional object with inputs, outputs or other recorded details |
 
-```json
-{
-  "trace_id": "tr_123",
-  "service": "my-agent",
-  "spans": [
-    {
-      "span_id": "s1",
-      "parent": null,
-      "name": "llm.draft_reply",
-      "kind": "llm",
-      "start_ms": 0,
-      "duration_ms": 910,
-      "status": "ok",
-      "model": "gpt-4o-mini",
-      "tokens_in": 412,
-      "tokens_out": 38,
-      "attributes": { "input": "...", "output": "..." }
-    }
-  ]
-}
-```
+The app limits JSON nesting and value count, and bounds the values shown in the inspector. Store large numeric identifiers as strings to avoid loss of precision. Additional imported fields are retained in the redacted copy unless their names or text values match a redaction pattern.
 
-`kind` is one of `agent`, `llm`, `retrieval`, `tool`, `evaluation`. Imported
-files are validated and strictly normalized before rendering: fixed kind
-allowlist, clamped numbers, bounded string lengths and span counts, and all
-values render through text-only DOM APIs (no HTML injection).
+## What to check before sharing
 
-## Prototype scope
+The scanner looks for common API key and token formats, email addresses, Luhn-valid card numbers, possible UK NHS numbers, phone numbers and IPv4 addresses in text. It replaces matches with `[REDACTED:type]`. It can miss sensitive information, including names, addresses, unfamiliar token formats and identifiers stored as numbers. A scan with no matches is not a privacy guarantee.
 
-This is an early prototype: it opens recorded runs only (no live capture),
-and the model price table is a small built-in demo table. The bundled demo
-traces are entirely synthetic; all people, keys and identifiers in them are
-invented.
-
-The redaction/validation engine (`TraceLensRedact`) is plain JavaScript with
-no dependencies and can also be loaded from Node for testing.
+Cost is an estimate in USD using a small set of reference rates from [OpenAI](https://developers.openai.com/api/docs/models/gpt-4o-mini) and [Anthropic](https://www.anthropic.com/news/claude-sonnet-4-5). Unpriced spans are flagged rather than valued at zero; cache, batch, tool and other fees are not included.
