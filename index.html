@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8l1DjFNaxnRQMa8y2tyH91W2jqs2gVnxqCXi0bEVc3o='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7kUCkPxwHrlVGZ3yUbmjJ2EemsIaL46tSJPNieEwCo8='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Inspect recorded AI agent runs, spot sensitive text, and download a redacted copy without uploading your trace.">
 <title>TraceLens | Local trace inspector</title>
@@ -24,11 +24,15 @@ h1{font-size:21px;letter-spacing:-.035em}
 .demo-intro p{margin-top:5px}
 .badge:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 main{padding-block:30px 48px}
-.landing{max-width:690px;margin:clamp(20px,8vh,90px) auto 0}
+.landing{max-width:690px;margin:clamp(12px,4vh,44px) auto 0}
 .landing h2{font-size:clamp(32px,6vw,54px);letter-spacing:-.045em;line-height:1.06;margin-bottom:14px}
 .muted{color:var(--dim)}
 .import-card,.panel{min-width:0;border:1px solid var(--border);border-radius:14px;background:var(--panel);padding:clamp(14px,3vw,24px)}
-.import-card{margin-top:25px}
+.import-card{margin-top:18px}
+.intro .actions{margin:18px 0 0}
+.import-formats{margin-top:3px}
+#trace-picker{margin-top:12px;display:grid;gap:5px}
+#trace-picker select{min-height:44px;width:min(100%,390px);padding:8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--ink);font:14px ui-monospace,monospace}
 .toolbar,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .toolbar{justify-content:space-between}
 .actions{margin-block:12px}
@@ -49,7 +53,7 @@ code,pre,.mono{font-family:ui-monospace,Consolas,monospace}
 code{overflow-wrap:anywhere}
 details p{margin-bottom:8px}
 #pane-import.loaded .landing{margin:0 0 19px;max-width:none}
-#pane-import.loaded .intro{display:none}
+#pane-import.loaded .intro,#pane-import.loaded .import-formats{display:none}
 #pane-import.loaded .import-card{margin-top:0}
 .workspace{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 .stack{display:grid;gap:16px;min-width:0}
@@ -89,15 +93,20 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
 <main>
 <div id="pane-import" role="tabpanel" aria-labelledby="tab-import" tabindex="0">
 <section class="landing" aria-labelledby="landing-title">
- <div class="intro"><h2 id="landing-title">Inspect an agent run.</h2><p class="muted">See where a run spent time, inspect failed steps, and check for sensitive text before sharing the trace.</p></div>
+ <div class="intro"><h2 id="landing-title">Inspect an agent run.</h2><p class="muted">See where a run spent time, inspect failed steps, and check for sensitive text before sharing the trace.</p>
+  <div class="actions"><button id="open-demo" type="button">Try interactive demo</button><span class="muted tiny">Fictional trace. No file needed.</span></div>
+ </div>
  <div class="import-card">
-  <div class="toolbar"><div><strong>Open a trace</strong><p class="muted tiny">TraceLens JSON · up to 5 MiB · no upload</p></div>
-   <div><input class="visually-hidden" id="file-input" type="file" accept=".json,application/json" aria-describedby="format-summary"><label class="button" id="file-label" for="file-input">Choose JSON file</label></div>
+  <div class="toolbar"><div><strong>Open a trace</strong><p class="muted tiny import-formats">OpenTelemetry (OTLP) JSON / JSONL or TraceLens JSON</p></div>
+   <div><input class="visually-hidden" id="file-input" type="file" accept=".json,.jsonl,.ndjson,application/json,application/x-ndjson" aria-describedby="format-summary"><label class="button" id="file-label" for="file-input">Choose JSON file</label></div>
   </div>
+  <p class="muted tiny import-formats">Up to 5 MiB and 5,000 spans. Read on your device, never uploaded.</p>
   <p id="import-status" role="status" aria-live="polite"></p>
-  <details><summary id="format-summary">Supported trace format</summary>
-   <p class="muted tiny">A JSON object with a non-empty <code>spans</code> array. Each span needs a <code>name</code> and numeric <code>start_ms</code> and <code>duration_ms</code>. The run may include <code>trace_id</code> and <code>service</code>; spans may include <code>status</code>, <code>model</code>, token counts, and <code>attributes</code>.</p>
-   <p class="muted tiny">This opens recorded runs in the TraceLens format, not raw OpenTelemetry exports or live streams.</p>
+  <div id="trace-picker" hidden><label for="trace-select">Trace to inspect</label><select id="trace-select" aria-describedby="trace-count"></select><p class="muted tiny" id="trace-count"></p></div>
+  <details><summary id="format-summary">How to export and import a trace</summary>
+   <p class="muted tiny"><strong>OpenTelemetry Collector:</strong> In Collector Contrib, add the <code>file</code> exporter to your existing traces pipeline. Set its path to <code>./traces.jsonl</code>; leave compression and custom encoding off. After recording a run and letting the Collector flush, open that file above. For a full configuration, see the <a href="https://github.com/ahmedeidmansy/tracelens" style="color:var(--blue)">repository README</a>.</p>
+   <p class="muted tiny">A saved OTLP/HTTP JSON request body with <code>resourceSpans</code> also works as a <code>.json</code> file. Protobuf, compressed files, and live streams are not supported.</p>
+   <p class="muted tiny"><strong>TraceLens format:</strong> A JSON object with a non-empty <code>spans</code> array. Each span needs a <code>name</code> and numeric <code>start_ms</code> and <code>duration_ms</code>. The run may include <code>trace_id</code> and <code>service</code>; spans may include <code>status</code>, <code>model</code>, token counts, and <code>attributes</code>.</p>
   </details>
  </div>
 </section>
@@ -109,7 +118,7 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
  </div>
  <section class="panel" aria-labelledby="privacy-title">
   <h2 class="section-title" id="privacy-title">Privacy scan</h2>
-  <p class="muted">Look for common patterns in text fields and field names. Review the result before sharing.</p>
+  <p class="muted" id="privacy-scope">Look for common patterns in text fields and field names. Review the result before sharing.</p>
   <div class="actions"><button id="btn-scan" type="button">Scan run</button><button id="btn-redact" type="button" class="secondary" disabled>Redact &amp; preview</button></div>
   <div id="findings" role="status"></div>
   <div class="exportbox" id="exportbox"></div>
@@ -192,7 +201,7 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
     }
     return redact && start ? out + s.slice(start) : s;
   }
-  function process(src, redact) {
+  function process(src, redact, structural) {
     const stats = Object.create(null);
     function visit(v) {
       if (typeof v === "string") return matches(v, stats, redact);
@@ -204,6 +213,8 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
         const result = redact ? Object.create(null) : v;
         const nextSuffix = new Map();
         for (const k of Object.keys(v)) {
+          // Valid OTLP IDs and nanosecond timestamps are structural, not free text.
+          if (structural?.get(v)?.has(k)) { if (redact) result[k] = v[k]; continue; }
           let key = matches(k, stats, redact);
           const value = visit(v[k]);
           if (redact) {
@@ -236,12 +247,122 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
     });
     return obj;
   }
+  // OTLP/JSON uses lowerCamelCase fields, hex IDs, and decimal uint64 timestamps.
+  const otlpSpan = Symbol("OpenTelemetry service");
+  const validId = (v, length) => typeof v === "string" && v.length === length && /^[0-9a-f]+$/i.test(v) && /[1-9a-f]/i.test(v);
+  function nanos(v) {
+    if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) return BigInt(v);
+    if (typeof v === "string" && /^\d{1,20}$/.test(v)) {
+      const n = BigInt(v);
+      if (n <= 18446744073709551615n) return n;
+    }
+    return null;
+  }
+  function parseImport(raw, preferLines) {
+    raw = raw.trim();
+    if (!raw) throw Error("This file is empty.");
+    let parsed, jsonl = false;
+    try { parsed = JSON.parse(raw); } catch {
+      const lines = raw.split("\n").filter(line => line.trim());
+      if (lines.length < 2 && !preferLines) throw Error("This file is not valid JSON or OTLP JSON Lines.");
+      if (lines.length > MAX_SPANS) throw Error("This file has more than 5,000 JSON Lines batches.");
+      parsed = lines.map((line, i) => {
+        try { return JSON.parse(line); } catch { throw Error("Invalid JSON in JSON Lines batch " + (i + 1) + "."); }
+      });
+      jsonl = true;
+    }
+    if (!jsonl && object(parsed) && Object.hasOwn(parsed, "spans")) return { source: parsed, traces: [validate(parsed)] };
+    if (!jsonl && (!object(parsed) || !Object.hasOwn(parsed, "resourceSpans"))) {
+      throw Error("Expected TraceLens JSON with spans, or OTLP trace JSON with resourceSpans.");
+    }
+    const batches = jsonl ? parsed : [parsed];
+    inspectShape(batches);
+    const { traces, structural } = readOtlp(batches);
+    return { traces, structural, otlp: true, jsonl: jsonl || preferLines, source: jsonl || preferLines ? batches : parsed };
+  }
+  function readOtlp(batches) {
+    const groups = new Map(), structural = new WeakMap();
+    let spanCount = 0;
+    function entries(v, key, context, required = false) {
+      if (object(v) && Array.isArray(v[key])) return v[key];
+      if (object(v) && !Object.hasOwn(v, key) && !required) return [];
+      throw Error(context + " must contain a " + key + " array.");
+    }
+    function attributes(holder, context) {
+      const values = Object.create(null);
+      for (const a of entries(holder, "attributes", context)) {
+        if (!object(a) || typeof a.key !== "string" || !a.key || !object(a.value)) throw Error(context + " contains an invalid attribute.");
+        const entries = Object.entries(a.value);
+        // Preserve nested and future value types as display objects. Redaction runs on the untouched source.
+        values[a.key] = entries.length === 1 && ["stringValue", "boolValue", "intValue", "doubleValue"].includes(entries[0][0]) ? entries[0][1] : a.value;
+      }
+      return values;
+    }
+    function metadata(rows, context, fields) {
+      for (const row of rows) {
+        if (!object(row)) throw Error(context + " contains an invalid entry.");
+        attributes(row, context);
+        const safe = new Set(fields.filter(([key, okay]) => okay(row[key])).map(([key]) => key));
+        structural.set(row, safe);
+      }
+    }
+    const tokens = v => {
+      const n = typeof v === "string" && /^\d{1,10}$/.test(v) ? Number(v) : v;
+      return Number.isSafeInteger(n) && n >= 0 && n <= MAX_TOKENS ? n : undefined;
+    };
+    batches.forEach((batch, i) => {
+      const batchLabel = "OTLP batch " + (i + 1);
+      for (const rs of entries(batch, "resourceSpans", batchLabel, true)) {
+        const scopes = entries(rs, "scopeSpans", batchLabel + " resource");
+        const serviceValue = rs.resource === undefined ? undefined : attributes(rs.resource, batchLabel + " resource")["service.name"];
+        const service = typeof serviceValue === "string" && serviceValue.trim() ? serviceValue : "";
+        for (const ss of scopes) {
+          if (object(ss) && ss.scope !== undefined) attributes(ss.scope, batchLabel + " scope");
+          for (const s of entries(ss, "spans", batchLabel + " scope")) {
+            if (++spanCount > MAX_SPANS) throw Error("This file has more than 5,000 spans.");
+            const where = "OTLP span " + spanCount;
+            if (!object(s) || typeof s.name !== "string" || !s.name.trim()) throw Error(where + " needs a name.");
+            if (!validId(s.traceId, 32) || !validId(s.spanId, 16)) throw Error(where + " needs a 32-digit hex traceId and a 16-digit hex spanId, both nonzero.");
+            if (Object.hasOwn(s, "parentSpanId") && s.parentSpanId !== "" && !validId(s.parentSpanId, 16)) throw Error(where + " has an invalid parentSpanId.");
+            const start = nanos(s.startTimeUnixNano), end = nanos(s.endTimeUnixNano);
+            if (start === null || end === null || end < start) throw Error(where + " needs valid startTimeUnixNano and endTimeUnixNano, in order. Use decimal strings for large timestamps.");
+            if (s.status !== undefined && (!object(s.status) || (s.status.code !== undefined && !Number.isSafeInteger(s.status.code)) || (s.status.message !== undefined && typeof s.status.message !== "string"))) throw Error(where + " has an invalid status.");
+            const attrs = attributes(s, where);
+            metadata(entries(s, "events", where), where + " events", [["timeUnixNano", v => nanos(v) !== null]]);
+            metadata(entries(s, "links", where), where + " links", [["traceId", v => validId(v, 32)], ["spanId", v => validId(v, 16)]]);
+            structural.set(s, new Set(["traceId", "spanId", "parentSpanId", "startTimeUnixNano", "endTimeUnixNano"]));
+            const id = s.traceId.toLowerCase(), model = attrs["gen_ai.response.model"] || attrs["gen_ai.request.model"];
+            const span = {
+              [otlpSpan]: service, name: s.name, span_id: s.spanId.toLowerCase(), parent: s.parentSpanId?.toLowerCase(),
+              status: s.status?.code === 2 ? "error" : undefined, error: s.status?.message,
+              kind: typeof model === "string" ? "llm" : undefined, model: typeof model === "string" ? model : undefined,
+              tokens_in: tokens(attrs["gen_ai.usage.input_tokens"]), tokens_out: tokens(attrs["gen_ai.usage.output_tokens"]),
+              attributes: attrs
+            };
+            if (!groups.has(id)) groups.set(id, { spans: [], earliest: start, services: new Set() });
+            const run = groups.get(id);
+            run.spans.push({ span, start, end });
+            if (start < run.earliest) run.earliest = start;
+            if (service) run.services.add(service);
+          }
+        }
+      }
+    });
+    if (!spanCount) throw Error("This OpenTelemetry file contains no spans.");
+    const ms = ns => Number(ns / 1000000n) + Number(ns % 1000000n) / 1000000;
+    const traces = [...groups].map(([id, run]) => {
+      run.spans.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
+      return { trace_id: id, service: run.services.size > 1 ? "OpenTelemetry trace · " + run.services.size + " services" : [...run.services][0] || "OpenTelemetry trace", spans: run.spans.map(({ span, start, end }) => ({ ...span, start_ms: ms(start - run.earliest), duration_ms: ms(end - start) })) };
+    });
+    return { traces, structural };
+  }
   // Reference USD rates per million input and output tokens. Estimates exclude other charges.
   const rates = new Map([["gpt-4o-mini", [0.15, 0.60]], ["gpt-4o-mini-2024-07-18", [0.15, 0.60]], ["claude-sonnet-4.5", [3, 15]], ["claude-sonnet-4-5", [3, 15]], ["claude-sonnet-4-5-20250929", [3, 15]]]);
   const fmtMs = ms => ms >= 1000 ? (ms/1000).toFixed(2) + " s" : Math.round(ms) + " ms";
   const money = value => value === 0 ? "$0.00" : value < 0.00001 ? "< $0.00001" : "$" + value.toFixed(5);
-  const durOf = s => number(s.duration_ms, MAX_MS);
-  const startOf = s => number(s.start_ms, MAX_MS);
+  const durationLimit = s => Object.hasOwn(s, otlpSpan) ? Number.MAX_SAFE_INTEGER : MAX_MS;
+  const durOf = s => number(s.duration_ms, durationLimit(s));
+  const startOf = s => number(s.start_ms, durationLimit(s));
   const tokenOf = (s, k) => Math.round(number(s[k], MAX_TOKENS));
   const modelCost = s => {
     const r = rates.get(s.model);
@@ -249,7 +370,7 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
   };
   function inspector(pane, demo = false) {
     const $ = id => byId((demo ? "demo-" : "") + id);
-    let trace = null, selected = 0, generation = 0, exportURL = null;
+    let trace = null, imported = null, selected = 0, generation = 0, exportURL = null;
     function discardExport() {
       if (exportURL) URL.revokeObjectURL(exportURL);
       exportURL = null;
@@ -271,7 +392,8 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
       const grid = el("div", "metrics");
       const metric = (value, label) => { const d = el("div", "metric"); d.append(el("b", null, value), el("span", null, label)); return d; };
       const cost = t.priced ? money(t.cost) : (t.unpriced ? "Unavailable" : "$0.00");
-      grid.append(metric(fmtMs(t.duration), "Wall time"), metric((t.input+t.output).toLocaleString(), "Tokens"), metric(cost, t.unpriced && t.priced ? "Partial cost (USD)" : "Est. cost (USD)"), metric(t.errors, "Failed spans"));
+      const recorded = !imported?.otlp || trace.spans.some(s => s.tokens_in !== undefined || s.tokens_out !== undefined);
+      grid.append(metric(fmtMs(t.duration), "Wall time"), metric(recorded ? (t.input+t.output).toLocaleString() : "Not recorded", "Tokens"), metric(recorded ? cost : "Unavailable", t.unpriced && t.priced ? "Partial cost (USD)" : "Est. cost (USD)"), metric(t.errors, "Failed spans"));
       box.replaceChildren(el("h2", "run-title", text(trace.service, LIMITS.name) || "Imported run"));
       const id = text(trace.trace_id, LIMITS.id);
       if (id) { const label = el("p", "muted tiny"); label.style.overflowWrap = "anywhere"; label.textContent = "Trace " + id; box.append(label); }
@@ -308,6 +430,7 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
       const tags = [KINDS.has(s.kind) ? s.kind : "span", "Starts at " + fmtMs(startOf(s)), "Duration " + fmtMs(durOf(s))];
       if (s.span_id && typeof s.span_id === "string") tags.push("ID " + text(s.span_id, LIMITS.id));
       if (s.parent && typeof s.parent === "string") tags.push("Parent " + text(s.parent, LIMITS.id));
+      if (s[otlpSpan]) tags.push("Service " + text(s[otlpSpan], LIMITS.name));
       d.replaceChildren(el("h3", "detail-name mono", text(s.name, LIMITS.name)), el("p", "tags detail-name", tags.join(" · ")));
       if (s.status === "error") d.append(el("p", "errbox", "Error: " + (text(s.error, LIMITS.error) || "No error text recorded.")));
       if (typeof s.model === "string") {
@@ -327,10 +450,12 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
       $("import-status").textContent = message;
       $("import-status").classList.toggle("error-text", error);
     }
+    if (!demo) $("trace-select").onchange = e => showTrace(imported.traces[Number(e.target.value)]);
     if (!demo) $("file-input").onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       const request = ++generation; e.target.value = "";
-      trace = null; discardExport();
+      trace = null; imported = null; discardExport();
+      $("trace-picker").hidden = true; $("trace-select").replaceChildren();
       $("workspace").hidden = true; pane.classList.remove("loaded");
       for (const id of ["summary", "waterfall", "detail", "findings"]) $(id).replaceChildren();
       $("file-label").textContent = "Choose JSON file";
@@ -340,22 +465,35 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
       let raw;
       try { raw = await file.text(); } catch { if (request === generation) status("Could not read this file.", true); return; }
       if (request !== generation) return;
-      let obj;
-      try { obj = JSON.parse(raw); } catch { status("This file is not valid JSON.", true); return; }
-      try { open(obj); } catch (e) { status(e.message, true); return; }
+      try {
+        imported = parseImport(raw, /\.(jsonl|ndjson)$/i.test(file.name));
+        if (imported.otlp && imported.traces.length > 1) {
+          $("trace-select").replaceChildren(...imported.traces.map((t, i) => {
+            const option = el("option", null, t.trace_id); option.value = String(i); return option;
+          }));
+          $("trace-count").textContent = imported.traces.length + " traces in this file. The privacy scan covers all of them.";
+          $("trace-picker").hidden = false;
+        }
+        $("privacy-scope").textContent = imported.otlp
+          ? "Scan text in the entire OpenTelemetry file, including all traces. Review the result before sharing."
+          : "Look for common patterns in text fields and field names. Review the result before sharing.";
+        showTrace(imported.traces[0]);
+      } catch (e) { status(e.message, true); return; }
       pane.classList.add("loaded");
+      pane.querySelector("details").open = false;
       $("file-label").textContent = "Open another file";
       status("Opened " + file.name.slice(0, 200));
     };
-    function open(obj) {
-      trace = validate(obj);
+    function open(obj) { showTrace(validate(obj)); }
+    function showTrace(obj) {
+      trace = obj;
       const t = totals(); summary(t); waterfall(t);
       const firstError = trace.spans.findIndex(s => s.status === "error"); select(Math.max(0, firstError));
       $("workspace").hidden = false;
     }
     $("btn-scan").onclick = () => {
       if (!trace) return;
-      const { stats } = process(trace, false), box = $("findings");
+      const { stats } = process(imported?.source ?? trace, false, imported?.structural), box = $("findings");
       const count = Object.values(stats).reduce((a, b) => a + b, 0);
       box.replaceChildren(el("p", "section-note", count === 0 ? "No matching patterns found. This does not mean the trace is safe to share." : count + (count === 1 ? " potential match" : " potential matches")));
       for (const [type, label] of PATTERNS) {
@@ -366,17 +504,18 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
     $("btn-redact").onclick = () => {
       if (!trace) return;
       discardExport();
-      const { value } = process(trace, true);
-      const compact = JSON.stringify(value);
-      const json = compact.length <= 90000 ? JSON.stringify(value, null, 2) : compact;
+      const { value } = process(imported?.source ?? trace, true, imported?.structural);
+      const compact = imported?.jsonl ? value.map(row => JSON.stringify(row)).join("\n") + "\n" : JSON.stringify(value);
+      const json = !imported?.jsonl && compact.length <= 90000 ? JSON.stringify(value, null, 2) : compact;
       exportURL = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-      const box = $("exportbox"), a = el("a", "button", "Download redacted JSON");
-      a.href = exportURL; a.download = demo ? "demo-redacted.json" : "run-redacted.json";
+      const box = $("exportbox"), a = el("a", "button", imported?.jsonl ? "Download redacted JSONL" : "Download redacted JSON");
+      a.href = exportURL; a.download = demo ? "demo-redacted.json" : imported?.otlp ? (imported.jsonl ? "traces-redacted.jsonl" : "traces-redacted.json") : "run-redacted.json";
       const excerpt = json.length > 24000;
       const heading = el("h3", "section-title", "Redacted export preview"); heading.tabIndex = -1;
       const preview = el("pre", null, json.slice(0, 24000)); preview.tabIndex = 0; preview.setAttribute("aria-label", excerpt ? "Redacted JSON excerpt" : "Redacted JSON");
       box.append(heading, el("p", "section-note", "Review before sharing. Detection can miss names, addresses, unrecognized secrets, and identifiers stored as numbers. The run inspector still shows the original."));
       if (excerpt) box.append(el("p", "section-note", "Preview excerpt only. Review the full downloaded file before sharing."));
+      if (imported?.otlp) box.append(el("p", "section-note", "This copy covers the full OpenTelemetry file. Trace IDs and timestamps are kept and may still be sensitive."));
       box.append(preview, a); heading.focus();
     };
     window.addEventListener("pagehide", e => { if (!e.persisted && exportURL) URL.revokeObjectURL(exportURL); });
@@ -412,6 +551,7 @@ pre{background:var(--bg);padding:10px;border:1px solid var(--border);border-radi
     });
     if (focus) tabs[index].focus();
   }
+  byId("open-demo").onclick = () => activate(1, true);
   tabs.forEach((tab, i) => {
     tab.onclick = () => activate(i);
     tab.onkeydown = e => {

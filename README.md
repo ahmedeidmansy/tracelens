@@ -6,19 +6,46 @@ TraceLens opens recorded AI agent runs in your browser. Inspect timing, failed s
 
 ## Open a trace
 
-1. Choose a JSON file from your device. The waterfall shows when each step ran; select a step to see its details.
-2. Select **Scan run** to count potential matches across text values and field names, including nested fields.
-3. Select **Redact & preview**, then **Download redacted JSON**. Review the entire downloaded file before sharing, especially if the on-screen preview is an excerpt. The original file is unchanged.
+1. Choose an OpenTelemetry OTLP `.json` / `.jsonl` export or a TraceLens `.json` file from your device. If the OpenTelemetry file contains multiple trace IDs, select one to inspect in the waterfall. Select a span to see its details.
+2. Select **Scan run** to count potential matches across text values and field names, including nested fields. For OpenTelemetry, the scan and download cover the entire imported file, not just the selected trace.
+3. Select **Redact & preview**, then download the redacted JSON or JSON Lines file. Review the entire downloaded file before sharing, especially if the on-screen preview is an excerpt. The original file is unchanged.
 
 To use the app offline, download or clone this repository and open `index.html` in your browser. No build step is needed.
 
 ## Try the demo
 
-Select **Demo** to explore a clearly labelled fictional run. It supports the same span inspection, privacy scan, and redacted download as the real workspace. The two tabs keep their own state.
+Select **Try interactive demo** on the first page (or **Demo** in the header) to explore a clearly labelled fictional run. It supports the same span inspection, privacy scan, and redacted download as the real workspace. The two tabs keep their own state.
 
-## Input format
+## Import OpenTelemetry traces
 
-TraceLens accepts its own recorded-run JSON format, up to 5 MiB and 5,000 spans. Raw OpenTelemetry exports and live streams are not supported.
+Use the [`file` exporter in OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/fileexporter/README.md) to write **uncompressed OTLP JSON Lines**, the exporter's default. This example accepts OTLP/HTTP locally and writes one JSON object per line:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+exporters:
+  file:
+    path: ./traces.jsonl
+    format: json
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [file]
+```
+
+1. Save this as `collector.yaml` and run `otelcol-contrib --config=collector.yaml`. If you already run a Collector, add `file` to its existing traces pipeline instead, leaving existing exporters in place. Do not set `compression` or `encoding` on this exporter.
+2. Point your instrumented app at that Collector using OTLP/HTTP. For SDKs that support OTLP exporter environment variables, use `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces` and `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf`. The wire protocol in this example is separate from the JSON file format. Run the app, then let the Collector flush or stop it cleanly.
+3. Open `traces.jsonl` in TraceLens. You can also open a saved single [OTLP/HTTP JSON](https://opentelemetry.io/docs/specs/otlp/#json-protobuf-encoding) request body containing `resourceSpans` as a `.json` file. Use a recent Collector that exports hex trace/span IDs. Compressed exports, binary Protobuf files and live streams are not supported.
+
+TraceLens groups spans by trace ID, uses `service.name` when present, and shows OTLP error status. OpenTelemetry GenAI usage and model attributes are used when present; otherwise tokens may show as not recorded and cost may be unavailable. The redacted download preserves the original JSON or JSON Lines structure and structural fields such as trace IDs and timestamps. These identifiers may still be sensitive: check them before sharing.
+
+## TraceLens recorded-run format
+
+Both formats have a 5 MiB and 5,000-span limit. The original TraceLens JSON format is still supported:
 
 | Location | Field | Type and meaning |
 | --- | --- | --- |
